@@ -38,16 +38,29 @@ echo "== DEX =="
   $(find "$OUT/classes" -name '*.class') \
   "$PWD/tools/kotlinc/lib/kotlin-stdlib.jar"
 
-echo "== Empaquetar y firmar (debug) =="
+echo "== Empaquetar y firmar (llave permanente) =="
 cp "$OUT/base.apk" "$OUT/mi-boveda-unsigned.apk"
 (cd "$OUT/dex" && zip -q "$OUT/mi-boveda-unsigned.apk" classes.dex)
 "$BT/zipalign" -f 4 "$OUT/mi-boveda-unsigned.apk" "$OUT/mi-boveda-aligned.apk"
-if [ ! -f "$OUT/debug.keystore" ]; then
-  keytool -genkeypair -keystore "$OUT/debug.keystore" -storepass android \
-    -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-    -validity 10000 -dname "CN=Android Debug,O=Mi Boveda,C=MX" >/dev/null 2>&1
+# Llave de firma PERMANENTE fuera de build-manual: si cambia, Android
+# rechaza actualizar la app instalada. Nunca subir signing/ al repo.
+SIGN_DIR="$PWD/signing"
+mkdir -p "$SIGN_DIR"
+if [ ! -f "$SIGN_DIR/mi-boveda.keystore" ]; then
+  if [ ! -f "$SIGN_DIR/keystore.pass" ]; then
+    head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$SIGN_DIR/keystore.pass"
+    chmod 600 "$SIGN_DIR/keystore.pass"
+  fi
+  keytool -genkeypair -keystore "$SIGN_DIR/mi-boveda.keystore" \
+    -storepass "$(cat "$SIGN_DIR/keystore.pass")" \
+    -alias miboveda -keypass "$(cat "$SIGN_DIR/keystore.pass")" \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Mi Boveda,O=Taller de proyectos,C=MX" >/dev/null 2>&1
+  chmod 600 "$SIGN_DIR/mi-boveda.keystore"
 fi
-"$BT/apksigner" sign --ks "$OUT/debug.keystore" --ks-pass pass:android \
-  --key-pass pass:android --out "$OUT/mi-boveda.apk" "$OUT/mi-boveda-aligned.apk"
+"$BT/apksigner" sign --ks "$SIGN_DIR/mi-boveda.keystore" \
+  --ks-pass "pass:$(cat "$SIGN_DIR/keystore.pass")" \
+  --key-pass "pass:$(cat "$SIGN_DIR/keystore.pass")" \
+  --out "$OUT/mi-boveda.apk" "$OUT/mi-boveda-aligned.apk"
 "$BT/apksigner" verify --verbose "$OUT/mi-boveda.apk" | head -3
 ls -lh "$OUT/mi-boveda.apk"
